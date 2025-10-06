@@ -1,3 +1,6 @@
+> [!Warning]
+> Deprecation Notice: This repository is no longer maintained.
+
 > [!IMPORTANT]
 > This sample app relies on the Dancing Goat project, which is no longer available for creation in Kontent.ai.
 >
