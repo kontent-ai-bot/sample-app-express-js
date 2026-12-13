@@ -1,4 +1,5 @@
 import WebHookMessage from '../models/webhook-message.js';
+import ContentTypeHelper from '../helpers/content-type-helper.js';
 import  client from '../contentmanagement.js';
 import axios from 'axios';
 import { config } from 'dotenv';
@@ -57,16 +58,25 @@ const processWebHook = async (message) => {
     
     const type = (await (getLanguageVariant.then(result => getContentItem(result)).then(result => getContentType(result)))).data;
         if (type.codename === 'article') {
+            //expand snippet elements so text/rich text elements defined in
+            //content type snippets are included in the translation
+            let allElements;
+            try {
+                allElements = await ContentTypeHelper.getAllElements(type, client);
+            } catch (error) {
+                console.error('Webhook - failed to load content type snippet elements', error);
+                return;
+            }
             app.get('supportedLangs').forEach(targetLangCode => {
-                if (targetLangCode !== 'en-US') prepareVariant(targetLangCode, updatedVariant, contentItem, type);
+                if (targetLangCode !== 'en-US') prepareVariant(targetLangCode, updatedVariant, contentItem, allElements);
             });
         }
 };
 
-const prepareVariant = (targetLangCode, updatedVariant, contentItem, type) => {
-    //get the IDs of text elements
-    const textElementIDs = type.elements.filter(e => e.type === 'text' || e.type === 'rich_text').map(e => e.id);
-    const slugElementIds = type.elements.filter(e => e.type === 'url_slug').map(e => e.id);
+const prepareVariant = (targetLangCode, updatedVariant, contentItem, typeElements) => {
+    //get the IDs of text elements, including those defined in content type snippets
+    const textElementIDs = typeElements.filter(e => e.type === 'text' || e.type === 'rich_text').map(e => e.id);
+    const slugElementIds = typeElements.filter(e => e.type === 'url_slug').map(e => e.id);
     const itemsToTranslate = [];
 
     const headers = {
