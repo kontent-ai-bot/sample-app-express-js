@@ -4,6 +4,7 @@ config();
 import createError from 'http-errors';
 import express, { urlencoded } from 'express';
 import { join } from 'path';
+import { existsSync } from 'fs';
 import cookieParser from 'cookie-parser';
 import BodyParser from 'body-parser';
 import logger from 'morgan';
@@ -48,7 +49,15 @@ app.locals.languageNames = languageNames;
 app.set('supportedLangs', supportedLangs);
 
 //view engine setup
-app.set('views', join(__dirname, 'views'));
+//When bundled as a Netlify function, __dirname points inside the bundle,
+//so also look for the views folder relative to the repository root.
+const viewsCandidates = [
+  join(__dirname, 'views'),
+  join(__dirname, '..', '..', 'views'),
+  join(__dirname, '..', '..', '..', 'views')
+];
+const viewsDir = viewsCandidates.find(candidate => existsSync(candidate)) || viewsCandidates[0];
+app.set('views', viewsDir);
 app.set('view engine', 'pug');
 
 app.use('/', webhook);
