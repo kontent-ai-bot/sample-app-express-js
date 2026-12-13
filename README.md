@@ -44,6 +44,33 @@ const languageNames = ["English", "Spanish"];
 
 The first language in the list will be used as the default language for the application.
 
+## Deployment
+
+Every pull request and every push to `master` runs a CI check first. The check installs dependencies, runs `npm run lint`, and runs `npm run smoke`, which boots the server and verifies that `/` redirects to the default language, that static assets are served, and that the Netlify function handler responds. A change that breaks the site fails the check before anything is deployed.
+
+If Netlify is configured (see below), the same workflow then deploys automatically:
+
+- Push to `master`: production deployment to Netlify.
+- Pull request: preview deployment to Netlify. The deploy URL is recorded in the workflow run summary.
+
+The deployment itself is defined in the repository: [netlify.toml](./netlify.toml) publishes `public/` and sends all other requests to the Express app packaged as a Netlify function in [netlify/functions/express.js](./netlify/functions/express.js).
+
+### One-time Netlify setup
+
+1. Create a site in [Netlify](https://app.netlify.com) (for example with `netlify sites:create`, or "Add new site" in the Netlify UI) and note its site ID. The build settings come from `netlify.toml`, so no build or publish settings need to be entered manually.
+1. Choose one deployment method, not both (using both would create duplicate deployments):
+   - **GitHub Actions (implemented in [.github/workflows/ci.yml](./.github/workflows/ci.yml))**: create a Netlify user auth token and add two repository secrets in GitHub under Settings > Secrets and variables > Actions: `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`. Without these secrets the deploy step is skipped with a warning, and only the CI check runs. Pull requests from forks never receive secrets, so they get the CI check without a preview deployment.
+   - **Netlify Git integration**: connect the repository to the Netlify site in the Netlify UI instead, and remove the deploy job from the workflow. Netlify then builds production deployments from `master` and preview deployments for pull requests on its own.
+1. Set environment variables for the site in the Netlify UI (Site configuration > Environment variables). `projectId` is required, using the same value as in your local `.env` file. The remaining variables from [.env.example](./.env.example) (Algolia, translation, webhooks, push notifications) are optional. `dbPath` defaults to `/tmp/subs.sqlite` in `netlify.toml` because Netlify functions have an ephemeral filesystem; push subscriptions therefore do not persist between function instances, while the rest of the site works as deployed.
+
+You can run the same check locally before pushing:
+
+```sh
+npm ci
+npm run lint
+npm run smoke
+```
+
 ## Algolia Search Integration
 
 You can test [Algolia](https://www.algolia.com) search functionality on the project's Article content types. Register for an account on Algolia and copy the **App ID** and **Admin API key** from the **API Keys** tab and set the variables in `.env`. Also create an `indexName` with any name you'd like:

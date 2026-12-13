@@ -1,0 +1,36 @@
+# Netlify deployment configuration.
+# Automatic deployments: production on push to master, and a preview
+# deployment for every pull request. See "Deployment" in README.md.
+# The Express app is served by the Netlify function in netlify/functions.
+# Static files in public/ are published as-is and served by the CDN first.
+
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # Push notification subscriptions are stored in SQLite. Netlify functions
+  # only have an ephemeral writable filesystem, so keep the database in /tmp.
+  dbPath = "/tmp/subs.sqlite"
+
+[functions]
+  node_bundler = "esbuild"
+  # Pug templates are loaded from the filesystem at runtime, so they must be
+  # copied into the function bundle next to the bundled code.
+  included_files = ["views/**"]
+
+# Send every request that is not an existing static file to the Express
+# function. Requests for files that exist in publish/ are served directly.
+[[redirects]]
+  from = "/*"
+  to = "/.netlify/functions/express/:splat"
+  status = 200
+
+# Production deployment (push to master).
+[context.production]
+  publish = "public"
+
+# Preview deployment (pull requests and deploy previews).
+[context.deploy-preview]
+  publish = "public"

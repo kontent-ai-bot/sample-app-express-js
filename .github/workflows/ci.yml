@@ -1,0 +1,90 @@
+# CI check and automatic deployment.
+#
+# On every pull request and on pushes to master:
+#   1. Install dependencies, lint, and smoke test the site (server boot,
+#      language redirect, static asset, Netlify function handler).
+#   2. If the Netlify secrets are configured, deploy to Netlify:
+#      a preview deployment for pull requests, production for master.
+#      Without the secrets the deploy job is skipped with a warning, so
+#      forks and unconfigured repositories still get the CI check above.
+# See the Deployment section in README.md for the one-time Netlify setup.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run smoke
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - name: Check Netlify secrets
+        id: netlify-secret
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::NETLIFY_AUTH_TOKEN / NETLIFY_SITE_ID secrets are not set. Skipping Netlify deployment. See the Deployment section in README.md."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install dependencies and Netlify CLI
+        if: steps.netlify-secret.outputs.enabled == 'true'
+        # Pinned: netlify-cli 21 runs on the Node 20 from .nvmrc, newer majors need Node 22+.
+        run: |
+          npm ci
+          npm install -g netlify-cli@21
+      - name: Deploy preview to Netlify
+        if: steps.netlify-secret.outputs.enabled == 'true' && github.event_name == 'pull_request'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          set -o pipefail
+          netlify deploy --message "Preview deployment for PR #${{ github.event.pull_request.number }}" 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[^[:space:]]+' deploy.log | grep 'netlify.app' | head -n 1 || true)
+          if [ -n "$url" ]; then
+            echo "Netlify preview deployment: $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Deploy production to Netlify
+        if: steps.netlify-secret.outputs.enabled == 'true' && github.event_name == 'push'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          set -o pipefail
+          netlify deploy --prod --message "Production deployment for ${{ github.sha }}" 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[^[:space:]]+' deploy.log | grep 'netlify.app' | head -n 1 || true)
+          if [ -n "$url" ]; then
+            echo "Netlify production deployment: $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
